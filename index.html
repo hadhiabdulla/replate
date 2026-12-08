@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RePlate - waste less food</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d;
+    --text: #e6edf3; --dim: #8b949e;
+    --green: #3fb950; --red: #f85149; --amber: #d29922; --blue: #58a6ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    line-height: 1.45;
+  }
+  header {
+    padding: 20px 24px 12px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+  }
+  header h1 { margin: 0; font-size: 26px; letter-spacing: 0.5px; }
+  header h1 span { color: var(--green); }
+  header p { margin: 0; color: var(--dim); font-size: 14px; }
+  main {
+    display: grid; grid-template-columns: 340px 1fr; gap: 20px;
+    padding: 20px 24px; max-width: 1100px; margin: 0 auto;
+  }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px;
+  }
+  .card h2 { margin: 0 0 12px; font-size: 16px; }
+  label { display: block; font-size: 13px; color: var(--dim); margin: 10px 0 4px; }
+  input, button {
+    font: inherit; border-radius: 8px; border: 1px solid var(--border);
+  }
+  input {
+    width: 100%; padding: 8px 10px; background: var(--bg); color: var(--text);
+  }
+  button {
+    cursor: pointer; padding: 8px 14px; border: none; font-weight: 600;
+  }
+  .btn-primary { background: var(--green); color: #0d1117; margin-top: 14px; width: 100%; }
+  .btn-ghost { background: transparent; color: var(--blue); border: 1px solid var(--border); margin-top: 8px; width: 100%; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--dim); font-weight: 600; font-size: 12px;
+       text-transform: uppercase; letter-spacing: 0.4px; padding: 6px 8px;
+       border-bottom: 1px solid var(--border); }
+  td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  td:nth-child(2) { white-space: nowrap; color: var(--dim); }
+  tr:last-child td { border-bottom: none; }
+  .pill {
+    display: inline-block; padding: 2px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 700; color: #0d1117;
+  }
+  .pill.expired { background: var(--red); }
+  .pill.urgent { background: var(--amber); }
+  .pill.soon { background: var(--blue); }
+  .pill.fresh { background: var(--green); }
+  .pill.unknown { background: var(--dim); }
+  .ideas { font-size: 13px; color: var(--dim); margin-top: 4px; }
+  .ideas b { color: var(--amber); font-weight: 600; }
+  .row-actions button {
+    padding: 4px 10px; font-size: 12px; margin-right: 6px;
+    background: transparent; border: 1px solid var(--border); color: var(--text);
+  }
+  .row-actions button.used { color: var(--green); border-color: var(--green); }
+  .row-actions button.thrown { color: var(--red); border-color: var(--red); }
+  .stats { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+  .stat { flex: 1; min-width: 120px; background: var(--panel);
+          border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .stat .n { font-size: 24px; font-weight: 700; }
+  .stat .l { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .empty { color: var(--dim); font-size: 14px; padding: 12px 4px; }
+  footer { color: var(--dim); font-size: 12px; text-align: center; padding: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Re<span>Plate</span></h1>
+  <p>track expiry dates, cook what expires first, waste less food</p>
+</header>
+<main>
+  <section class="card">
+    <h2>Add an item</h2>
+    <label for="f-name">Item</label>
+    <input id="f-name" type="text" placeholder="e.g. spinach" autocomplete="off">
+    <label for="f-expiry">Expiry date</label>
+    <input id="f-expiry" type="date">
+    <button class="btn-primary" id="btn-add">Add to pantry</button>
+    <button class="btn-ghost" id="btn-demo">Load demo data</button>
+    <button class="btn-ghost" id="btn-clear">Clear everything</button>
+  </section>
+  <section>
+    <div class="stats" id="stats"></div>
+    <div class="card">
+      <h2>Pantry - use-first order</h2>
+      <div id="list"></div>
+    </div>
+  </section>
+</main>
+<footer>RePlate stores data only in this browser. Nothing leaves the device.</footer>
+<script src="core.js"></script>
+<script>
+(function () {
+  "use strict";
+  var core = window.RePlateCore;
+
+  // Storage: localStorage when available, in-memory otherwise.
+  var mem = { items: [], log: [] };
+  var store = {
+    read: function () {
+      try {
+        var raw = window.localStorage.getItem("replate");
+        if (raw) return JSON.parse(raw);
+      } catch (e) { /* storage unavailable (e.g. data: URL) */ }
+      return mem;
+    },
+    write: function (state) {
+      mem = state;
+      try { window.localStorage.setItem("replate", JSON.stringify(state)); }
+      catch (e) { /* in-memory only */ }
+    }
+  };
+
+  function todayStr() {
+    var d = new Date();
+    var m = String(d.getMonth() + 1).padStart(2, "0");
+    var day = String(d.getDate()).padStart(2, "0");
+    return d.getFullYear() + "-" + m + "-" + day;
+  }
+
+  function state() { return store.read(); }
+  function save(s) { store.write(s); render(); }
+
+  function addItem(name, expiry) {
+    if (!name || !expiry) return;
+    var s = state();
+    s.items.push({ name: name.trim(), expiry: expiry });
+    save(s);
+  }
+
+  function resolveItem(idx, outcome) {
+    var s = state();
+    var it = s.items.splice(idx, 1)[0];
+    if (it) s.log.push({ itemName: it.name, outcome: outcome, date: todayStr() });
+    save(s);
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function render() {
+    var s = state();
+    var today = todayStr();
+    var sorted = core.sortUseFirst(s.items, today);
+
+    // stats
+    var st = core.wasteStats(s.log);
+    var wastePct = st.wasteRate === null ? "-" : Math.round(st.wasteRate * 100) + "%";
+    document.getElementById("stats").innerHTML =
+      '<div class="stat"><div class="n">' + s.items.length + '</div><div class="l">in pantry</div></div>' +
+      '<div class="stat"><div class="n" style="color:var(--green)">' + st.used + '</div><div class="l">used up</div></div>' +
+      '<div class="stat"><div class="n" style="color:var(--red)">' + st.thrown + '</div><div class="l">thrown away</div></div>' +
+      '<div class="stat"><div class="n">' + wastePct + '</div><div class="l">waste rate</div></div>' +
+      '<div class="stat"><div class="n" style="color:var(--green)">' + st.estCo2eAvoidedKg.toFixed(1) + ' kg</div><div class="l">est. CO2e avoided*</div></div>';
+
+    // list
+    var el = document.getElementById("list");
+    if (sorted.length === 0) {
+      el.innerHTML = '<div class="empty">Pantry is empty. Add an item on the left, or load the demo data.</div>';
+      return;
+    }
+    var rows = sorted.map(function (it) {
+      var idx = s.items.indexOf(it);
+      var d = core.daysLeft(it, today);
+      var band = core.statusFor(it, today);
+      var left = isNaN(d) ? "?" : (d < 0 ? Math.abs(d) + "d overdue"
+                                   : d === 0 ? "expires today"
+                                   : d === 1 ? "1 day left" : d + " days left");
+      var ideas = core.suggestRecipes(it).join(" · ");
+      return "<tr>" +
+        "<td><b>" + esc(it.name) + "</b><div class='ideas'><b>cook first:</b> " + esc(ideas) + "</div></td>" +
+        "<td>" + esc(it.expiry) + "</td>" +
+        "<td><span class='pill " + band + "'>" + left + "</span></td>" +
+        "<td class='row-actions'>" +
+          "<button class='used' data-i='" + idx + "' data-o='used'>used</button>" +
+          "<button class='thrown' data-i='" + idx + "' data-o='thrown'>thrown</button>" +
+        "</td></tr>";
+    }).join("");
+    el.innerHTML = "<table><thead><tr><th>item</th><th>expiry</th><th>status</th><th></th></tr></thead><tbody>" +
+      rows + "</tbody></table>";
+    Array.prototype.forEach.call(el.querySelectorAll("button[data-i]"), function (b) {
+      b.addEventListener("click", function () {
+        resolveItem(parseInt(b.getAttribute("data-i"), 10), b.getAttribute("data-o"));
+      });
+    });
+  }
+
+  // Demo data relative to today, so screenshots always look alive.
+  window.replateSeedDemo = function () {
+    function offset(n) {
+      var d = new Date();
+      d.setDate(d.getDate() + n);
+      var m = String(d.getMonth() + 1).padStart(2, "0");
+      var day = String(d.getDate()).padStart(2, "0");
+      return d.getFullYear() + "-" + m + "-" + day;
+    }
+    var s = {
+      items: [
+        { name: "spinach", expiry: offset(1) },
+        { name: "milk 1L", expiry: offset(2) },
+        { name: "yogurt", expiry: offset(-1) },
+        { name: "bread", expiry: offset(3) },
+        { name: "chicken 500g", expiry: offset(4) },
+        { name: "tomatoes", expiry: offset(5) },
+        { name: "rice 2kg", expiry: offset(40) },
+        { name: "bananas", expiry: offset(2) }
+      ],
+      log: [
+        { itemName: "carrots", outcome: "used", date: todayStr() },
+        { itemName: "paneer", outcome: "used", date: todayStr() },
+        { itemName: "apples", outcome: "used", date: todayStr() },
+        { itemName: "coriander", outcome: "thrown", date: todayStr() }
+      ]
+    };
+    save(s);
+  };
+
+  document.getElementById("btn-add").addEventListener("click", function () {
+    addItem(document.getElementById("f-name").value,
+            document.getElementById("f-expiry").value);
+    document.getElementById("f-name").value = "";
+  });
+  document.getElementById("btn-demo").addEventListener("click", window.replateSeedDemo);
+  document.getElementById("btn-clear").addEventListener("click", function () {
+    save({ items: [], log: [] });
+  });
+
+  render();
+}());
+</script>
+</body>
+</html>
